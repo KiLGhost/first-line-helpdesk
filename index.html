@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>First Line: IT helpdesk assistant</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f3f6f8; --ink:#14232e; --card:#fff; --line:#c9d5dd; --accent:#0b6e75; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#101a21; --ink:#e6eef2; --card:#18262f; --line:#31444f; --accent:#5cc4c9; } }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Segoe UI",system-ui,sans-serif; }
+  main { max-width:44rem; margin:auto; padding:1.5rem 1rem; }
+  h1 { margin:0; color:var(--accent); }
+  li { background:var(--card); border:1px solid var(--line); padding:.5rem .75rem; margin-bottom:.5rem; border-radius:6px; }
+  ul { list-style:none; padding:0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>First Line</h1>
+  <p>Describe an IT problem. The assistant checks the helpdesk guide, and if the fix fails it logs a ticket with your approval. Do not type passwords.</p>
+
+  <aiconnect-chat variant="inline" credit
+    system="You are a first-line IT helpdesk assistant. Always call search_fixes before advising. Give one step at a time. If the guide has nothing or the steps fail, offer to call log_ticket. Never ask for passwords."
+    suggestions='["My printer will not print", "I have no internet", "Outlook is not receiving email"]'
+    tool-labels='{"search_fixes":"Checking the guide","log_ticket":"Logging a ticket"}'></aiconnect-chat>
+
+  <h2>Tickets in this browser</h2>
+  <ul id="tickets"></ul>
+</main>
+
+<script>
+const FIXES = [
+  { issue: 'Printer not printing', words: 'printer print queue driver offline',
+    steps: ['Check power, paper and cable or network', 'Set it as the default printer', 'Clear the print queue', 'Restart the Print Spooler service', 'Reinstall the manufacturer driver and check for conflicts with security software'] },
+  { issue: 'No internet', words: 'internet network wifi ethernet connection',
+    steps: ['Check the cable or Wi-Fi connection', 'Run ipconfig; an address starting 169.254 means DHCP failed', 'Run ipconfig /release then ipconfig /renew', 'Ping the gateway, then 8.8.8.8, then a domain name'] },
+  { issue: 'Email not arriving', words: 'outlook email mail receive send',
+    steps: ['Confirm Outlook is not in Work Offline mode', 'Check webmail to see whether the message arrived', 'Check Junk and inbox rules', 'Check mailbox storage', 'Repair the Outlook profile'] },
+  { issue: 'Slow computer', words: 'slow computer laptop freezing hanging',
+    steps: ['Restart the computer', 'Check CPU, memory and disk in Task Manager', 'Disable unneeded startup apps', 'Free up disk space', 'Run an approved antivirus scan'] }
+];
+
+const load = () => { try { return JSON.parse(localStorage.getItem('tickets')) || []; } catch { return []; } };
+let tickets = load();
+
+function render() {
+  const list = document.getElementById('tickets');
+  list.textContent = '';
+  if (!tickets.length) list.textContent = 'No tickets yet.';
+  for (const t of tickets) {
+    const li = document.createElement('li');
+    li.textContent = `${t.id} (${t.priority}): ${t.summary}`;
+    list.append(li);
+  }
+}
+
+const chat = document.querySelector('aiconnect-chat');
+
+chat.tools = {
+  async listTools() {
+    return [
+      { name: 'search_fixes', description: 'Search the helpdesk troubleshooting guide.',
+        inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+      { name: 'log_ticket', description: 'Log a support ticket when troubleshooting fails.',
+        inputSchema: { type: 'object', properties: {
+          summary: { type: 'string', description: 'Problem and steps already tried' },
+          priority: { type: 'string', enum: ['Low', 'Medium', 'High'] } }, required: ['summary', 'priority'] } }
+    ];
+  },
+  async callTool(name, args) {
+    if (name === 'search_fixes') {
+      const words = String(args.query).toLowerCase().split(/\W+/);
+      const hits = FIXES.filter(f => words.some(w => w.length > 3 && f.words.split(' ').includes(w)));
+      return hits.length ? JSON.stringify(hits) : 'No matching guide entry.';
+    }
+    if (name === 'log_ticket') {
+      const ticket = { id: 'T-' + Date.now().toString().slice(-6), summary: String(args.summary), priority: String(args.priority) };
+      tickets.push(ticket);
+      try { localStorage.setItem('tickets', JSON.stringify(tickets)); } catch {}
+      render();
+      return `Ticket ${ticket.id} logged.`;
+    }
+    throw new Error(`Unknown tool ${name}`);
+  }
+};
+
+// The user must approve each ticket before it is logged.
+chat.approval = { mode: 'trust', rules: [{ tool: 'log_ticket', effect: 'ask' }] };
+render();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1/dist/aiconnect-elements.js" defer></script>
+</body>
+</html>
